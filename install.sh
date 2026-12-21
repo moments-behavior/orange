@@ -65,7 +65,7 @@ chmod +x "$WRAPPER"
 
 # --- Desktop entry (launcher) ---
 DESKTOP_FILE="$DESKTOP_DIR/$APP_NAME.desktop"
-ICON_PATH="$APPDIR/$APP_NAME.png"   # absolute path avoids theme cache issues
+ICON_PATH="$APPDIR/icon.png"   # absolute path avoids theme cache issues
 
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]

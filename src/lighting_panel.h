@@ -13,4 +13,8 @@
 // and iterated on once, then dropped into orange unchanged.
 void render_lighting_panel(LightingConfig &config, std::thread &thread_ref);
 
+// Same controls without the surrounding window, for embedding inside an
+// existing ImGui window (orange puts it under a collapsing header).
+void render_lighting_controls(LightingConfig &config, std::thread &thread_ref);
+
 #endif

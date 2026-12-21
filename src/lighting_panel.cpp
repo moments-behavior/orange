@@ -280,6 +280,12 @@ void plot_spline(const char *name, EditableSpline &spline,
 } // namespace
 
 void render_lighting_panel(LightingConfig &config, std::thread &thread_ref) {
+    ImGui::Begin("Lighting");
+    render_lighting_controls(config, thread_ref);
+    ImGui::End();
+}
+
+void render_lighting_controls(LightingConfig &config, std::thread &thread_ref) {
     static CurveId selected_curve = CurveId::Brightness;
     static bool listener_started = false;
     if (!listener_started) {
@@ -287,7 +293,6 @@ void render_lighting_panel(LightingConfig &config, std::thread &thread_ref) {
         listener_started = true;
     }
 
-    ImGui::Begin("Lighting");
 
     bool running = g_lighting_running.load(std::memory_order_relaxed);
     if (running)
@@ -505,6 +510,9 @@ void render_lighting_panel(LightingConfig &config, std::thread &thread_ref) {
         curve_name(selected_curve));
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    // When embedded at the bottom of another window there may be little room
+    // left; keep the preview usable (the host window scrolls).
+    avail.y = std::max(avail.y, 250.0f);
     // NoMenus: ImPlot's default right-click-to-open-settings context menu
     // would otherwise fight with right-click-to-remove-point below.
     if (ImPlot::BeginPlot("##lighting_preview", avail, ImPlotFlags_NoMenus)) {
@@ -554,5 +562,4 @@ void render_lighting_panel(LightingConfig &config, std::thread &thread_ref) {
         }
         ImPlot::EndPlot();
     }
-    ImGui::End();
 }

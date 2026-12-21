@@ -582,6 +582,12 @@ int main(int argc, char **args) {
                     }
                 }
             }
+
+            // Day/night lighting cycle, embedded in the main window.
+            ImGui::Separator();
+            if (ImGui::CollapsingHeader("Lighting")) {
+                render_lighting_controls(g_lighting_config, g_lighting_thread);
+            }
         }
         ImGui::End();
 
@@ -1169,8 +1175,6 @@ int main(int argc, char **args) {
             }
             ImGui::End();
         }
-
-        render_lighting_panel(g_lighting_config, g_lighting_thread);
 
         if (show_error) {
             ImGui::OpenPopup("Error");

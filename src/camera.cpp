@@ -1,5 +1,8 @@
 #include "camera.h"
 #include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <thread>
 #include <iostream>
 #include <numeric>
 #include <vector>
@@ -645,6 +648,76 @@ void ptp_camera_sync(Emergent::CEmergentCamera *camera,
         camera_params->camera_serial.c_str());
     check_camera_errors(EVT_CameraSetEnumParam(camera, "TriggerMode", "On"),
                         camera_params->camera_serial.c_str());
+}
+
+static bool latch_camera_time(Emergent::CEmergentCamera *camera,
+                              unsigned long long *t) {
+    unsigned int hi = 0, lo = 0;
+    if (EVT_CameraExecuteCommand(camera, "GevTimestampControlLatch") !=
+            EVT_SUCCESS ||
+        EVT_CameraGetUInt32Param(camera, "GevTimestampValueHigh", &hi) !=
+            EVT_SUCCESS ||
+        EVT_CameraGetUInt32Param(camera, "GevTimestampValueLow", &lo) !=
+            EVT_SUCCESS)
+        return false;
+    *t = (((unsigned long long)hi) << 32) | (unsigned long long)lo;
+    return true;
+}
+
+// After PtpMode is first enabled the camera takes a second or two to lock to
+// the grandmaster; until then its frame timestamps are frozen and then step by
+// seconds when the clock is set. Frames grabbed in that window carry useless
+// timestamps, so hold the start until the camera reports "Slave" and its
+// clock has run at the right rate (no step) for half a second. Returns at
+// once in effect when the camera is already locked (every start but the
+// first after opening it).
+bool wait_for_ptp_lock(Emergent::CEmergentCamera *camera,
+                       CameraParams *camera_params, double timeout_s) {
+    using clock = std::chrono::steady_clock;
+    const auto t_start = clock::now();
+    const int poll_ms = 100, need_good = 5;
+    int good = 0;
+    char status[100] = "";
+    unsigned long status_sz = 0;
+    unsigned long long cam_prev = 0;
+    bool have_prev = latch_camera_time(camera, &cam_prev);
+    auto host_prev = clock::now();
+    while (true) {
+        double waited =
+            std::chrono::duration<double>(clock::now() - t_start).count();
+        if (good >= need_good) {
+            if (waited > 1.0)
+                printf("%s: PTP locked after %.1f s\n",
+                       camera_params->camera_serial.c_str(), waited);
+            return true;
+        }
+        if (waited > timeout_s) {
+            printf("%s: WARNING camera clock not PTP-locked after %.0f s "
+                   "(PtpStatus %s); starting anyway, early frame timestamps "
+                   "may be wrong\n",
+                   camera_params->camera_serial.c_str(), timeout_s, status);
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
+        status[0] = 0;
+        EVT_CameraGetEnumParam(camera, "PtpStatus", status, sizeof(status),
+                               &status_sz);
+        unsigned long long cam_now = 0;
+        bool have_now = latch_camera_time(camera, &cam_now);
+        auto host_now = clock::now();
+        double host_dt =
+            std::chrono::duration<double>(host_now - host_prev).count();
+        double cam_dt = (double)((long long)(cam_now - cam_prev)) * 1e-9;
+        bool running = have_prev && have_now && cam_dt > 0.5 * host_dt &&
+                       cam_dt < 1.5 * host_dt;
+        if (running && strcmp(status, "Slave") == 0)
+            good++;
+        else
+            good = 0;
+        cam_prev = cam_now;
+        have_prev = have_now;
+        host_prev = host_now;
+    }
 }
 
 void ptp_sync_off(Emergent::CEmergentCamera *camera,

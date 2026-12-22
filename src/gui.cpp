@@ -85,6 +85,11 @@ void start_camera_streaming(
         for (int i = 0; i < num_cameras; i++) {
             ptp_camera_sync(&ecams[i].camera, &cameras_params[i], gated_start);
         }
+        // Frames grabbed before the camera clock locks carry frozen, then
+        // stepping, timestamps (seen on the first start after opening).
+        for (int i = 0; i < num_cameras; i++) {
+            wait_for_ptp_lock(&ecams[i].camera, &cameras_params[i]);
+        }
         camera_control->sync_camera = true;
     }
 

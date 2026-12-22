@@ -141,6 +141,11 @@ void destroy_frame_buffer(Emergent::CEmergentCamera *camera,
 // (Continuous) — used for a single camera, which has no peer to sync to.
 void ptp_camera_sync(Emergent::CEmergentCamera *camera,
                      CameraParams *camera_params, bool gated_start = false);
+// Block until the camera's clock is locked to the PTP grandmaster (or
+// timeout_s passes; then warns and returns false). Call after ptp_camera_sync
+// and before starting acquisition.
+bool wait_for_ptp_lock(Emergent::CEmergentCamera *camera,
+                       CameraParams *camera_params, double timeout_s = 10.0);
 void ptp_sync_off(Emergent::CEmergentCamera *camera,
                   CameraParams *camera_params);
 void quick_print_camera(GigEVisionDeviceInfo *device_info, int camera_idx);

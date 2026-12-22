@@ -50,6 +50,8 @@ class ChunkClock {
   private:
     long long frames_per_chunk = 0;
     double period_ns = 0.0; // tracks the measured single-frame period
+    double nominal_period_ns = 0.0; // 1e9 / configured frame rate
+    bool clock_stalled = false; // last timestamp did not advance
     bool started = false;
     unsigned long long prev_ts = 0;
     long long frame_index = 0;

@@ -24,11 +24,14 @@ void ChunkClock::configure(double chunk_seconds, int frame_rate) {
     frame_index = 0;
     gate_offset_ns = 0;
     last_chunk = 0;
+    clock_stalled = false;
     if (chunk_seconds <= 0.0 || frame_rate <= 0) {
         frames_per_chunk = 0;
         period_ns = 0.0;
+        nominal_period_ns = 0.0;
         return;
     }
+    nominal_period_ns = 1e9 / frame_rate;
     frames_per_chunk = std::max(1LL, (long long)std::llround(chunk_seconds *
                                                              frame_rate));
     period_ns = 1e9 / frame_rate;
@@ -51,14 +54,31 @@ int ChunkClock::chunk_of(unsigned long long ts,
         }
     } else {
         long long dt = (long long)(ts - prev_ts);
-        long long steps = (long long)std::llround(dt / period_ns);
-        if (steps < 1)
-            steps = 1; // timestamp did not advance: still the next frame
-        // Track the camera's real period from consecutive frames, so long
-        // gaps are counted correctly even if the camera runs a little off its
-        // configured rate.
-        if (steps == 1)
-            period_ns += 0.01 * ((double)dt - period_ns);
+        // A timestamp that stalls, runs backwards or leaps is the camera's
+        // clock being set, not dropped frames: seen on the first frames after
+        // a camera opens, which repeat one stale timestamp until the clock
+        // settles on PTP time and then jump to it. Such a frame is simply the
+        // next frame. (Counting the jump as a gap, or letting dt = 0 feed the
+        // period estimate below, used to shrink the estimate until every real
+        // frame counted double and all chunks came out half length.)
+        const long long kMaxGapNs = 60LL * 1000000000LL;
+        long long steps = 1;
+        if (dt <= 0) {
+            clock_stalled = true;
+        } else if (clock_stalled || dt > kMaxGapNs) {
+            clock_stalled = false; // first good timestamp after a stall/leap
+        } else {
+            steps = (long long)std::llround(dt / period_ns);
+            if (steps < 1)
+                steps = 1;
+            // Track the camera's real period from consecutive frames, so long
+            // gaps are counted correctly even if the camera runs a little off
+            // its configured rate. Only plausible single-frame intervals count.
+            if (steps == 1 &&
+                std::fabs((double)dt - nominal_period_ns) <
+                    0.1 * nominal_period_ns)
+                period_ns += 0.01 * ((double)dt - period_ns);
+        }
         frame_index += steps;
     }
     prev_ts = ts;

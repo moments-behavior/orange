@@ -12,7 +12,8 @@ extern "C" {
 class FFmpegWriter {
   public:
     FFmpegWriter(AVCodecID eCodecId, int nWidth, int nHeight, int nFps,
-                 const char *szOutFilePath, const char *metadata_file);
+                 const char *szOutFilePath, const char *metadata_file,
+                 const uint8_t *extradata = nullptr, int extradata_size = 0);
     ~FFmpegWriter();
     // is_keyframe (optional) reports whether the packet was flagged as a key
     // frame (IDR / parameter sets) in the container.

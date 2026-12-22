@@ -31,6 +31,7 @@ struct EncoderContext {
     CUcontext cuContext;
     unsigned long long num_frame_encode = 0;
     std::vector<std::vector<uint8_t>> vPacket;
+    std::vector<uint8_t> seq_header; // AV1 sequence header OBU (mp4 av1C)
     NvEncoderCuda *pEnc;
 };
 

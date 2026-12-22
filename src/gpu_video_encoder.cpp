@@ -123,6 +123,12 @@ Writer *GPUVideoEncoder::open_writer(int chunk) {
             AV_CODEC_ID_HEVC, camera_params->width, camera_params->height,
             camera_params->frame_rate, w->video_file.c_str(),
             w->keyframe_file.c_str());
+    } else if (encoder_setup.find("av1") != std::string::npos) {
+        w->video = new FFmpegWriter(
+            AV_CODEC_ID_AV1, camera_params->width, camera_params->height,
+            camera_params->frame_rate, w->video_file.c_str(),
+            w->keyframe_file.c_str(), encoder.seq_header.data(),
+            (int)encoder.seq_header.size());
     } else {
         std::cout << "codec not supported" << '\n';
     }
@@ -311,6 +317,8 @@ void GPUVideoEncoder::ThreadRunning() {
             -1.0f, std::memory_order_relaxed); // -1 = no sample yet
 
     initialize_encoder(&encoder, encoder_setup, camera_params);
+    if (encoder_setup.find("av1") != std::string::npos)
+        encoder.pEnc->GetSequenceParams(encoder.seq_header);
     chunk_clock.configure(chunk_seconds, camera_params->frame_rate);
     if (chunk_clock.enabled())
         chunk_registry::register_camera(folder_name);

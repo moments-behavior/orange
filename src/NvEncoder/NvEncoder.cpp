@@ -159,6 +159,20 @@ void NvEncoder::CreateDefaultEncoderParams(NV_ENC_INITIALIZE_PARAMS* pIntializeP
         }
         pIntializeParams->encodeConfig->encodeCodecConfig.hevcConfig.idrPeriod = pIntializeParams->encodeConfig->gopLength;
     }
+    else if (pIntializeParams->encodeGUID == NV_ENC_CODEC_AV1_GUID)
+    {
+        // orange: AV1 (NVENC API >= 12.0). 8-bit 4:2:0 only here.
+        NV_ENC_CONFIG_AV1 &av1 = pIntializeParams->encodeConfig->encodeCodecConfig.av1Config;
+        av1.pixelBitDepthMinus8 = 0;
+        av1.inputPixelBitDepthMinus8 = 0;
+        av1.chromaFormatIDC = 1;
+        av1.idrPeriod = pIntializeParams->encodeConfig->gopLength;
+        // Low-overhead OBU stream (what mp4 wants), with the sequence header
+        // repeated on every key frame so each chunk file is self-contained.
+        av1.outputAnnexBFormat = 0;
+        av1.disableSeqHdr = 0;
+        av1.repeatSeqHdr = 1;
+    }
 
     if (m_bIsDX12Encode)
     {
@@ -185,7 +199,8 @@ void NvEncoder::CreateEncoder(const NV_ENC_INITIALIZE_PARAMS* pEncoderParams)
         NVENC_THROW_ERROR("Invalid encoder width and height", NV_ENC_ERR_INVALID_PARAM);
     }
 
-    if (pEncoderParams->encodeGUID != NV_ENC_CODEC_H264_GUID && pEncoderParams->encodeGUID != NV_ENC_CODEC_HEVC_GUID)
+    if (pEncoderParams->encodeGUID != NV_ENC_CODEC_H264_GUID && pEncoderParams->encodeGUID != NV_ENC_CODEC_HEVC_GUID &&
+        pEncoderParams->encodeGUID != NV_ENC_CODEC_AV1_GUID)
     {
         NVENC_THROW_ERROR("Invalid codec guid", NV_ENC_ERR_INVALID_PARAM);
     }
@@ -565,7 +580,8 @@ NV_ENC_REGISTERED_PTR NvEncoder::RegisterResource(void *pBuffer, NV_ENC_INPUT_RE
     registerResource.bufferFormat = bufferFormat;
     registerResource.bufferUsage = bufferUsage;
     registerResource.pInputFencePoint = pInputFencePoint;
-    registerResource.pOutputFencePoint = pOutputFencePoint;
+    // pOutputFencePoint (D3D12 only) was removed from the struct in NVENC API 12.1.
+    (void)pOutputFencePoint;
     NVENC_API_CALL(m_nvenc.nvEncRegisterResource(m_hEncoder, &registerResource));
 
     return registerResource.registeredResource;

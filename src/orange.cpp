@@ -105,7 +105,11 @@ void poll_ptp_offset_and_dump(int num_cameras, CameraEmergent *ecams,
 
 static void print_usage(const char *prog) {
     printf("usage: %s [--preset NAME] [--record-seconds N] [--chunk-seconds S]\n"
-           "          [--record-dir DIR]\n"
+           "          [--record-dir DIR] [--codec C] [--constqp Q] [--enc-preset P]\n"
+           "  --codec C            h264, hevc or av1 (overrides config.json)\n"
+           "  --constqp Q          constant-quality encoding at quantizer Q\n"
+           "                       (hevc/h264 1-51, av1 1-255; 0 = bitrate mode)\n"
+           "  --enc-preset P       NVENC preset p1..p7 (default p1)\n"
            "  --preset NAME        select config/local/NAME at startup\n"
            "  --chunk-seconds S    start with chunked recording on, S s per chunk\n"
            "  --record-dir DIR     record into DIR instead of <root>/exp/unsorted\n"
@@ -121,6 +125,9 @@ int main(int argc, char **args) {
     std::string cli_record_dir;
     double cli_record_seconds = 0.0;
     double cli_chunk_seconds = 0.0;
+    std::string cli_codec;
+    std::string cli_enc_preset;
+    int cli_constqp = -1; // -1 = not given
     for (int a = 1; a < argc; a++) {
         std::string opt = args[a];
         bool has_val = a + 1 < argc;
@@ -132,6 +139,12 @@ int main(int argc, char **args) {
             cli_chunk_seconds = atof(args[++a]);
         } else if (opt == "--record-dir" && has_val) {
             cli_record_dir = args[++a];
+        } else if (opt == "--codec" && has_val) {
+            cli_codec = args[++a];
+        } else if (opt == "--constqp" && has_val) {
+            cli_constqp = atoi(args[++a]);
+        } else if (opt == "--enc-preset" && has_val) {
+            cli_enc_preset = args[++a];
         } else {
             print_usage(args[0]);
             return opt == "-h" || opt == "--help" ? 0 : 1;
@@ -139,6 +152,11 @@ int main(int argc, char **args) {
     }
     if (cli_record_seconds > 0.0 && cli_preset.empty()) {
         printf("--record-seconds needs --preset\n");
+        return 1;
+    }
+    if (!cli_codec.empty() && cli_codec != "h264" && cli_codec != "hevc" &&
+        cli_codec != "av1") {
+        printf("--codec must be h264, hevc or av1\n");
         return 1;
     }
     // Deterministic device numbering (matches nvidia-smi) across reboots/machines,
@@ -182,8 +200,15 @@ int main(int argc, char **args) {
     std::string orange_root_dir_str;
     std::string encoder_codec = "hevc"; // default; overridable via config.json "codec"
     std::string recording_root_dir_str;
+    // Constant-quality QP; 0 keeps NVENC's default bitrate-driven rate control.
+    // Overridable via config.json "constqp" and --constqp.
+    int encoder_constqp = 0;
     prepare_application_folders(orange_root_dir_str, recording_root_dir_str,
-                                encoder_codec);
+                                encoder_codec, encoder_constqp);
+    if (!cli_codec.empty())
+        encoder_codec = cli_codec;
+    if (cli_constqp >= 0)
+        encoder_constqp = cli_constqp;
 
     std::string input_folder = recording_root_dir_str + "/exp/unsorted";
     if (!cli_record_dir.empty()) {
@@ -208,7 +233,7 @@ int main(int argc, char **args) {
     PTPParams *ptp_params =
         new PTPParams{0, 0, 0, 0, false, false, false, false};
 
-    std::string encoder_preset = "p1";
+    std::string encoder_preset = cli_enc_preset.empty() ? "p1" : cli_enc_preset;
 
     // Max recording duration: when enabled, auto-stop the recording (all cameras,
     // same path as a manual Stop) once this many hours of real recorded time have
@@ -359,7 +384,7 @@ int main(int argc, char **args) {
             ImGui::Text("%s", input_folder.c_str());
 
             {
-                const char *codecs[] = {"h264", "hevc"};
+                const char *codecs[] = {"h264", "hevc", "av1"};
                 static int codec_current = -1;
 
                 if (codec_current == -1) {
@@ -374,11 +399,16 @@ int main(int argc, char **args) {
                 if (ImGui::Combo("Codec", &codec_current, codecs,
                                  IM_ARRAYSIZE(codecs))) {
                     encoder_codec = codecs[codec_current];
+                    // QP scales differ (av1 1-255, h264/hevc 1-51): reset to
+                    // the new codec's default rather than carry a value over.
+                    if (encoder_constqp > 0)
+                        encoder_constqp = encoder_codec == "av1" ? 50 : 20;
                 }
             }
 
             {
-                const char *presets[] = {"p1", "p3", "p5", "p7"};
+                const char *presets[] = {"p1", "p2", "p3", "p4",
+                                         "p5", "p6", "p7"};
                 static int preset_current = -1;
 
                 if (preset_current == -1) {
@@ -406,6 +436,29 @@ int main(int argc, char **args) {
                 if (fps_temp > 240)
                     fps_temp = 240;
                 streaming_target_fps.store(fps_temp);
+            }
+
+            // Constant quality: every frame is encoded with the same
+            // quantizer, so image quality does not swing with scene content
+            // the way the default bitrate-driven mode does. Lower = better
+            // quality and larger files. Set before recording.
+            {
+                bool const_quality = encoder_constqp > 0;
+                const int qp_max = encoder_codec == "av1" ? 255 : 51;
+                if (ImGui::Checkbox("Constant quality", &const_quality))
+                    encoder_constqp =
+                        const_quality ? (encoder_codec == "av1" ? 50 : 20) : 0;
+                if (const_quality) {
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(120.0f);
+                    ImGui::InputInt(encoder_codec == "av1" ? "QP (1-255)"
+                                                           : "QP (1-51)",
+                                    &encoder_constqp, 1, 10);
+                    if (encoder_constqp < 1)
+                        encoder_constqp = 1;
+                    if (encoder_constqp > qp_max)
+                        encoder_constqp = qp_max;
+                }
             }
 
             // Auto-stop after a maximum recording duration. Set before recording;
@@ -982,6 +1035,12 @@ int main(int argc, char **args) {
                         std::string encoder_setup = "-codec " + encoder_codec +
                                                     " -preset " +
                                                     encoder_preset;
+                        if (encoder_constqp > 0) {
+                            int qp_max = encoder_codec == "av1" ? 255 : 51;
+                            int qp = std::min(encoder_constqp, qp_max);
+                            encoder_setup += " -rc constqp -constqp " +
+                                             std::to_string(qp);
+                        }
                         camera_control->record_video = true;
                         std::string folder_name =
                             input_folder + "/" + get_current_date_time();

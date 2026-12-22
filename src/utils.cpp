@@ -189,7 +189,8 @@ void create_required_folders(const std::string &base_dir,
 
 void prepare_application_folders(std::string &orange_root_dir,
                                  std::string &recording_root_dir,
-                                 std::string &encoder_codec) {
+                                 std::string &encoder_codec,
+                                 int &encoder_constqp) {
 
     std::string home_dir = get_home_directory();
 
@@ -209,6 +210,13 @@ void prepare_application_folders(std::string &orange_root_dir,
 
             if (j.contains("codec") && j["codec"].is_string()) {
                 encoder_codec = j["codec"].get<std::string>();
+            }
+
+            // Constant-quality encoding: a QP > 0 makes every frame use that
+            // quantizer instead of the default bitrate-driven rate control.
+            // Scale is codec specific: h264/hevc 1-51, av1 1-255.
+            if (j.contains("constqp") && j["constqp"].is_number_integer()) {
+                encoder_constqp = j["constqp"].get<int>();
             }
         } catch (const std::exception &e) {
             std::cerr << "Failed to read/parse config.json: " << e.what()

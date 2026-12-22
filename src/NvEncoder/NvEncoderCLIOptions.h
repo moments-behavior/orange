@@ -83,6 +83,26 @@ class NvEncoderInitParam {
     virtual bool IsCodecHEVC() {
         return GetEncodeGUID() == NV_ENC_CODEC_HEVC_GUID;
     }
+    virtual bool IsCodecAV1() {
+        return GetEncodeGUID() == NV_ENC_CODEC_AV1_GUID;
+    }
+    // Codec-specific fields live in a union; read the member that matches.
+    static uint32_t ChromaFormatIDC(const NV_ENC_INITIALIZE_PARAMS *p) {
+        const NV_ENC_CODEC_CONFIG &c = p->encodeConfig->encodeCodecConfig;
+        if (p->encodeGUID == NV_ENC_CODEC_H264_GUID)
+            return c.h264Config.chromaFormatIDC;
+        if (p->encodeGUID == NV_ENC_CODEC_AV1_GUID)
+            return c.av1Config.chromaFormatIDC;
+        return c.hevcConfig.chromaFormatIDC;
+    }
+    static uint32_t BitDepthMinus8(const NV_ENC_INITIALIZE_PARAMS *p) {
+        const NV_ENC_CODEC_CONFIG &c = p->encodeConfig->encodeCodecConfig;
+        if (p->encodeGUID == NV_ENC_CODEC_H264_GUID)
+            return 0;
+        if (p->encodeGUID == NV_ENC_CODEC_AV1_GUID)
+            return c.av1Config.pixelBitDepthMinus8;
+        return c.hevcConfig.pixelBitDepthMinus8;
+    }
     std::string GetHelpMessage(bool bMeOnly = false, bool bUnbuffered = false,
                                bool bHide444 = false,
                                bool bOutputInVidMem = false) {
@@ -196,18 +216,10 @@ class NvEncoderInitParam {
            << "\tchroma       : "
            << ConvertValueToString(
                   vChroma, szChromaNames,
-                  (pParams->encodeGUID == NV_ENC_CODEC_H264_GUID)
-                      ? pParams->encodeConfig->encodeCodecConfig.h264Config
-                            .chromaFormatIDC
-                      : pParams->encodeConfig->encodeCodecConfig.hevcConfig
-                            .chromaFormatIDC)
+                  ChromaFormatIDC(pParams))
            << std::endl
            << "\tbitdepth     : "
-           << ((pParams->encodeGUID == NV_ENC_CODEC_H264_GUID)
-                   ? 0
-                   : pParams->encodeConfig->encodeCodecConfig.hevcConfig
-                         .pixelBitDepthMinus8) +
-                  8
+           << BitDepthMinus8(pParams) + 8
            << std::endl
            << "\trc           : "
            << ConvertValueToString(
@@ -363,6 +375,9 @@ class NvEncoderInitParam {
                 if (IsCodecH264()) {
                     config.encodeCodecConfig.h264Config.idrPeriod =
                         config.gopLength;
+                } else if (IsCodecAV1()) {
+                    config.encodeCodecConfig.av1Config.idrPeriod =
+                        config.gopLength;
                 } else {
                     config.encodeCodecConfig.hevcConfig.idrPeriod =
                         config.gopLength;
@@ -373,6 +388,9 @@ class NvEncoderInitParam {
             if (tokens[i] == "-444") {
                 if (IsCodecH264()) {
                     config.encodeCodecConfig.h264Config.chromaFormatIDC = 3;
+                } else if (IsCodecAV1()) {
+                    throw std::invalid_argument(
+                        "-444 is not supported for av1\n");
                 } else {
                     config.encodeCodecConfig.hevcConfig.chromaFormatIDC = 3;
                 }
@@ -501,9 +519,10 @@ class NvEncoderInitParam {
     NV_ENC_TUNING_INFO m_TuningInfo = NV_ENC_TUNING_INFO_HIGH_QUALITY;
     bool bLowLatency = false;
 
-    const char *szCodecNames = "h264 hevc";
+    const char *szCodecNames = "h264 hevc av1";
     std::vector<GUID> vCodec =
-        std::vector<GUID>{NV_ENC_CODEC_H264_GUID, NV_ENC_CODEC_HEVC_GUID};
+        std::vector<GUID>{NV_ENC_CODEC_H264_GUID, NV_ENC_CODEC_HEVC_GUID,
+                          NV_ENC_CODEC_AV1_GUID};
 
     const char *szChromaNames = "yuv420 yuv444";
     std::vector<uint32_t> vChroma = std::vector<uint32_t>{1, 3};

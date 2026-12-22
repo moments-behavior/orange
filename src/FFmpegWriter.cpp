@@ -6,7 +6,8 @@
 
 FFmpegWriter::FFmpegWriter(AVCodecID eCodecId, int nWidth, int nHeight,
                            int nFps, const char *szOutFilePath,
-                           const char *metadata_file)
+                           const char *metadata_file, const uint8_t *extradata,
+                           int extradata_size)
     : nFps(nFps) {
     oc = avformat_alloc_context();
     if (!oc) {
@@ -42,6 +43,18 @@ FFmpegWriter::FFmpegWriter(AVCodecID eCodecId, int nWidth, int nHeight,
         vpar->codec_tag = MKTAG('a', 'v', 'c', '1');
     } else if (vpar->codec_id == AV_CODEC_ID_HEVC) {
         vpar->codec_tag = MKTAG('h', 'v', 'c', '1');
+    }
+
+    // Codec configuration known up front (AV1: the sequence header OBU). With
+    // it the muxer writes a complete av1C box; without it the box is empty,
+    // which FFmpeg 4.x demuxers refuse ("Empty AV1 Codec Configuration Box").
+    if (extradata && extradata_size > 0) {
+        vpar->extradata = (uint8_t *)av_mallocz(extradata_size +
+                                                AV_INPUT_BUFFER_PADDING_SIZE);
+        if (vpar->extradata) {
+            memcpy(vpar->extradata, extradata, extradata_size);
+            vpar->extradata_size = extradata_size;
+        }
     }
 
     vs->time_base = AVRational{1, 90000};
@@ -80,6 +93,37 @@ FFmpegWriter::~FFmpegWriter() {
     }
 }
 
+// Walk the OBUs of one AV1 temporal unit (low-overhead format: every OBU
+// carries its size) and report whether it contains a sequence header
+// (obu_type 1). NVENC is configured to emit one with every key frame and
+// only then, so this identifies key frames without parsing frame headers.
+static bool av1_has_sequence_header(const uint8_t *p, int n) {
+    int i = 0;
+    while (i < n) {
+        uint8_t hdr = p[i++];
+        int type = (hdr >> 3) & 0xF;
+        bool has_ext = hdr & 0x4;
+        bool has_size = hdr & 0x2;
+        if (has_ext)
+            i++;
+        if (!has_size) // last OBU of the unit may omit its size
+            return type == 1;
+        uint64_t size = 0;
+        for (int shift = 0; shift < 56 && i < n; shift += 7) {
+            uint8_t b = p[i++];
+            size |= (uint64_t)(b & 0x7F) << shift;
+            if (!(b & 0x80))
+                break;
+        }
+        if (type == 1)
+            return true;
+        if (size > (uint64_t)(n - i))
+            return false; // malformed
+        i += (int)size;
+    }
+    return false;
+}
+
 bool FFmpegWriter::write_packet(uint8_t *pData, int nBytes, int nPts,
                                 bool *is_keyframe_out) {
     AVPacket *pkt = av_packet_alloc();
@@ -97,7 +141,9 @@ bool FFmpegWriter::write_packet(uint8_t *pData, int nBytes, int nPts,
 
     bool is_keyframe = false;
 
-    if (nBytes >= 6 && !memcmp(pData, "\x00\x00\x00\x01", 4)) {
+    if (vs->codecpar->codec_id == AV_CODEC_ID_AV1) {
+        is_keyframe = av1_has_sequence_header(pData, nBytes);
+    } else if (nBytes >= 6 && !memcmp(pData, "\x00\x00\x00\x01", 4)) {
         uint8_t nal_unit_type = pData[4] & 0x1F; // H.264
         if (nal_unit_type == 5 || nal_unit_type == 7)
             is_keyframe = true;

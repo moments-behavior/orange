@@ -79,10 +79,20 @@ inline NppStreamContext make_npp_stream_context(int device_id,
     return ctx;
 }
 
+// Per-rig start-up state of the GUI, read from ~/.config/orange/config.json
+// ("stream_default", "chunk_recording", "chunk_minutes"). Each is only the
+// initial value of a control the user can still change.
+struct RigDefaults {
+    bool stream_default = false;  // tick "stream" for every camera on open
+    bool chunk_recording = false; // tick "Chunk recording"
+    float chunk_minutes = 30.0f;
+};
+
 void prepare_application_folders(std::string &orange_root_dir,
                                  std::string &recording_root_dir,
                                  std::string &encoder_codec,
-                                 int &encoder_constqp);
+                                 int &encoder_constqp,
+                                 RigDefaults &rig_defaults);
 std::vector<std::string> string_split(std::string s, std::string delimiter);
 std::vector<std::string> string_split_char(char *string_c,
                                            std::string delimiter);

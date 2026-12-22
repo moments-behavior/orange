@@ -203,8 +203,9 @@ int main(int argc, char **args) {
     // Constant-quality QP; 0 keeps NVENC's default bitrate-driven rate control.
     // Overridable via config.json "constqp" and --constqp.
     int encoder_constqp = 0;
+    RigDefaults rig_defaults;
     prepare_application_folders(orange_root_dir_str, recording_root_dir_str,
-                                encoder_codec, encoder_constqp);
+                                encoder_codec, encoder_constqp, rig_defaults);
     if (!cli_codec.empty())
         encoder_codec = cli_codec;
     if (cli_constqp >= 0)
@@ -244,9 +245,11 @@ int main(int argc, char **args) {
     // Chunked recording: roll every camera's output over to a new chunk folder
     // every chunk_minutes while the cameras keep streaming (no frames lost, all
     // cameras cut on the same exposure). Set before starting a recording.
-    bool chunk_recording = cli_chunk_seconds > 0.0;
-    float chunk_minutes =
-        cli_chunk_seconds > 0.0 ? float(cli_chunk_seconds / 60.0) : 30.0f;
+    bool chunk_recording =
+        cli_chunk_seconds > 0.0 || rig_defaults.chunk_recording;
+    float chunk_minutes = cli_chunk_seconds > 0.0
+                              ? float(cli_chunk_seconds / 60.0)
+                              : rig_defaults.chunk_minutes;
 
     ScrollingBuffer *realtime_plot_data;
     bool show_realtime_plot = false;
@@ -851,7 +854,8 @@ int main(int argc, char **args) {
                         }
 
                         for (int i = 0; i < num_cameras; i++) {
-                            cameras_select[i].stream_on = false;
+                            cameras_select[i].stream_on =
+                                rig_defaults.stream_default;
                             if (cameras_params[i].camera_name ==
                                 "ceiling_center") {
                                 cameras_select[i].stream_on = true;

@@ -190,7 +190,8 @@ void create_required_folders(const std::string &base_dir,
 void prepare_application_folders(std::string &orange_root_dir,
                                  std::string &recording_root_dir,
                                  std::string &encoder_codec,
-                                 int &encoder_constqp) {
+                                 int &encoder_constqp,
+                                 RigDefaults &rig_defaults) {
 
     std::string home_dir = get_home_directory();
 
@@ -217,6 +218,20 @@ void prepare_application_folders(std::string &orange_root_dir,
             // Scale is codec specific: h264/hevc 1-51, av1 1-255.
             if (j.contains("constqp") && j["constqp"].is_number_integer()) {
                 encoder_constqp = j["constqp"].get<int>();
+            }
+
+            if (j.contains("stream_default") &&
+                j["stream_default"].is_boolean()) {
+                rig_defaults.stream_default = j["stream_default"].get<bool>();
+            }
+            if (j.contains("chunk_recording") &&
+                j["chunk_recording"].is_boolean()) {
+                rig_defaults.chunk_recording =
+                    j["chunk_recording"].get<bool>();
+            }
+            if (j.contains("chunk_minutes") && j["chunk_minutes"].is_number() &&
+                j["chunk_minutes"].get<float>() >= 0.1f) {
+                rig_defaults.chunk_minutes = j["chunk_minutes"].get<float>();
             }
         } catch (const std::exception &e) {
             std::cerr << "Failed to read/parse config.json: " << e.what()

@@ -7,6 +7,7 @@
 #include "lighting_panel.h"
 #include "utils.h"
 #include "video_capture.h"
+#include "FFmpegWriter.h"
 #include <algorithm>
 #include <ImGuiFileDialog.h>
 #include <cstdlib> // setenv
@@ -119,6 +120,9 @@ static void print_usage(const char *prog) {
 }
 
 int main(int argc, char **args) {
+    // The launcher pipes stdout into a log file; without this, output sits in
+    // a block buffer until exit and a running recording cannot be monitored.
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     // Command line. Everything here can also be set in the GUI; the options
     // exist so a recording (e.g. a chunking soak test) can run unattended.
     std::string cli_preset;
@@ -206,6 +210,8 @@ int main(int argc, char **args) {
     RigDefaults rig_defaults;
     prepare_application_folders(orange_root_dir_str, recording_root_dir_str,
                                 encoder_codec, encoder_constqp, rig_defaults);
+    if (rig_defaults.fragmented_mp4)
+        FFmpegWriter::set_fragmented(true);
     if (!cli_codec.empty())
         encoder_codec = cli_codec;
     if (cli_constqp >= 0)

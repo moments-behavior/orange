@@ -288,6 +288,10 @@ void GPUVideoEncoder::ProcessOneFrame(void *f) {
     w->summary.last_frame_id = entry.frame_id;
     w->summary.last_timestamp = entry.timestamp;
     w->summary.metadata_rows++;
+    // Keep the csv on disk within a few seconds of the video, so the rows
+    // survive a crash along with the frames they describe.
+    if (w->summary.metadata_rows % 64 == 0)
+        w->metadata->flush();
 }
 
 void GPUVideoEncoder::ThreadRunning() {

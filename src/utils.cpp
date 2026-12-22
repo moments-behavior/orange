@@ -229,6 +229,10 @@ void prepare_application_folders(std::string &orange_root_dir,
                 rig_defaults.chunk_recording =
                     j["chunk_recording"].get<bool>();
             }
+            if (j.contains("fragmented_mp4") &&
+                j["fragmented_mp4"].is_boolean()) {
+                rig_defaults.fragmented_mp4 = j["fragmented_mp4"].get<bool>();
+            }
             if (j.contains("chunk_minutes") && j["chunk_minutes"].is_number() &&
                 j["chunk_minutes"].get<float>() >= 0.1f) {
                 rig_defaults.chunk_minutes = j["chunk_minutes"].get<float>();

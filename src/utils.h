@@ -86,6 +86,7 @@ struct RigDefaults {
     bool stream_default = false;  // tick "stream" for every camera on open
     bool chunk_recording = false; // tick "Chunk recording"
     float chunk_minutes = 30.0f;
+    bool fragmented_mp4 = false;  // crash-safe video files (FFmpegWriter.h)
 };
 
 void prepare_application_folders(std::string &orange_root_dir,

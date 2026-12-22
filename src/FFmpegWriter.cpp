@@ -1,8 +1,15 @@
 #include "FFmpegWriter.h"
 #include "libavutil/rational.h"
 #include <cstdio>  // for FILE*
+#include <cstdlib> // for getenv
 #include <cstring> // for memcpy
 #include <iostream>
+
+static bool g_fragmented = [] {
+    const char *e = getenv("ORANGE_FRAGMENTED_MP4");
+    return e && e[0] == '1';
+}();
+void FFmpegWriter::set_fragmented(bool on) { g_fragmented = on; }
 
 FFmpegWriter::FFmpegWriter(AVCodecID eCodecId, int nWidth, int nHeight,
                            int nFps, const char *szOutFilePath,
@@ -67,7 +74,16 @@ FFmpegWriter::FFmpegWriter(AVCodecID eCodecId, int nWidth, int nHeight,
     }
 
     // Write the container header
-    if (avformat_write_header(oc, NULL)) {
+    AVDictionary *mux_opts = NULL;
+    // AV1 only: its codec configuration is known before the first packet.
+    // H.264/HEVC parameter sets reach the muxer with the first packet, too
+    // late for the up-front header a fragmented file needs.
+    if (g_fragmented && eCodecId == AV_CODEC_ID_AV1)
+        av_dict_set(&mux_opts, "movflags",
+                    "frag_keyframe+empty_moov+default_base_moof", 0);
+    int hdr_ret = avformat_write_header(oc, &mux_opts);
+    av_dict_free(&mux_opts);
+    if (hdr_ret) {
         printf("FFMPEG: avformat_write_header error!");
         return;
     }
